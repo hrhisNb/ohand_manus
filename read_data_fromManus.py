@@ -14,26 +14,36 @@ print('Import Successfuly!')
 
 class GloveReader():
     def __init__(self):
-        # super().__init__('glove_reader')
-        #Connect to Server
         context = zmq.Context()
         print("Connecting to SDK")
         self.socket = context.socket(zmq.PULL)  
         self.socket.setsockopt(zmq.CONFLATE, True)     
         self.socket.connect(IP_ADDRESS)       
-        # self.pub_left = self.create_publisher(JointState, "/glove/l_joints", 10)
-        # self.pub_right = self.create_publisher(JointState, "/glove/r_joints", 10)
 
-        # self.pub_skeleton_right_full = self.create_publisher(PoseArray, '/glove/r_full', 1)
-        # self.pub_skeleton_left_full = self.create_publisher(PoseArray, '/glove/l_full', 1)
-
-        # self.pub_skeleton_right_short = self.create_publisher(PoseArray, '/glove/r_short', 1)
-        # self.pub_skeleton_left_short = self.create_publisher(PoseArray, '/glove/l_short', 1)
-        #replace with your gloves (all lowercase letters)
         self.left_glove_sn = LEFT_GLOVE_SN
         self.right_glove_sn = RIGHT_GLOVE_SN
+    
+    def read_data_and_send(self):
+        try:
+            message = self.socket.recv()
+            #receive the message from the socket
+            message = message.decode('utf-8')
+            # print("Received reply %s" % (message))
+            data = message.split(",") 
+            if data and len(data) == 176:
+                Msg = self.parse_full_skeleton(data[0:176])
+            else:
+                print(f"Unexpected data length: {len(data)}")
+                return []  # 返回空列表而不是None
+            return Msg
+        except KeyboardInterrupt as e:
+            raise e
+        except Exception as e:
+            print(f"Error in read_data_and_send: {e}")
+            return []  # 返回空列表而不是None
+        
 
-    def parse_full_skeleton_and_send(self, data):
+    def parse_full_skeleton(self, data):
         skeleton_list = []
         # 遍历25个点
         for i in range(0,25):
@@ -48,22 +58,11 @@ class GloveReader():
             pose = Pose(position=position, orientation=orientation)
             skeleton_list.append(pose)
 
-        output_array_msg = PoseArray()
-        output_array_msg.poses = skeleton_list
         if data[0] == self.left_glove_sn:
-            # print("Left Glove Skeleton Data")
-            # print(list(map(float,data[1:])))
-            # print('-----------------------------------')
             return skeleton_list
-            return output_array_msg
-            return(list(map(float,data[1:])))
+
         elif data[0] == self.right_glove_sn:
-            # print("Right Glove Skeleton Data")
-            # print(list(map(float,data[1:])))
-            # print('-----------------------------------')
-            # print(skeleton_list)
             return skeleton_list
-            return(list(map(float,data[1:])))
         else:
             print("Serial Number not found: " + str(data[0]))
 
@@ -90,44 +89,11 @@ def main(args=None):
     glove_reader = GloveReader()
     print('Glove Reader has Initted!')
     while True:
-        message = glove_reader.socket.recv()
-        #receive the message from the socket
-        message = message.decode('utf-8')
-        # print("Received reply %s" % (message))
-        data = message.split(",") 
-        if data is not None:
-            # print(len(data))
-            # print(data)
-            # return
-            try:
-                #If joint level data
-                if len(data) == 40:
-                    stater_msg = JointState()
-                    stater_msg.position = list(map(float,data[0:20]))
-                    # glove_reader.pub_left.publish(stater_msg)
-                    stater_msg.position = list(map(float,data[20:40]))
-                    # glove_reader.pub_right.publish(stater_msg)
-                #If full skeleton data two hands
-                elif len(data) == 352:
-                    glove_reader.parse_full_skeleton_and_send(data[0:176])
-                    glove_reader.parse_full_skeleton_and_send(data[176:352])
-                    # glove_reader.parse_short_skeleton_and_send(data[0:176])
-                    # glove_reader.parse_short_skeleton_and_send(data[176:352])
-                #If full skeleton data one hand
-                elif len(data) == 176:
-                    glove_reader.parse_full_skeleton_and_send(data[0:176])
-                    # glove_reader.parse_short_skeleton_and_send(data[0:176])
-                    Msg = glove_reader.parse_full_skeleton_and_send(data[0:176])
-            except KeyboardInterrupt as e:
-                return
-            except Exception as e:
-                print(e)
-                pass
-        # print("Received reply %s" % (data))
-        # print(len(data))
-        # glove_reader.parse_full_skeleton_and_send(data)
-
-        print(len(Msg))
+        Msg = glove_reader.read_data_and_send()
+        # print(len(Msg))
+        if(type(Msg) != list):
+            print(type(Msg))
+            print('Type error')
 
 if __name__ == '__main__':
     main()
