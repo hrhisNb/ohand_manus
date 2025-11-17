@@ -13,6 +13,7 @@ RIGHT_GLOVE_SN = "20b462a8"
 print('Import Successfuly!')
 
 class GloveReader():
+
     def __init__(self):
         context = zmq.Context()
         print("Connecting to SDK")
@@ -22,6 +23,9 @@ class GloveReader():
 
         self.left_glove_sn = LEFT_GLOVE_SN
         self.right_glove_sn = RIGHT_GLOVE_SN
+
+        self.i = 0
+        self.j = 0
     
     def read_data_and_send(self):
         try:
@@ -31,9 +35,14 @@ class GloveReader():
             # print("Received reply %s" % (message))
             data = message.split(",") 
             if data and len(data) == 176:
+                # print(f"i = {self.i}")
+                # self.i+=1
                 Msg = self.parse_full_skeleton(data[0:176])
             else:
-                print(f"Unexpected data length: {len(data)}")
+                # print(f"j = {self.j}")
+                # self.j+=1
+                # print(f"Unexpected data length: {len(data)}")
+                # print(data)
                 return []  # 返回空列表而不是None
             return Msg
         except KeyboardInterrupt as e:
@@ -66,26 +75,9 @@ class GloveReader():
         else:
             print("Serial Number not found: " + str(data[0]))
 
-class Ohand_IK():
-    def __init__(self):
-        pass
-    def get_glove_data(self, pose):
-        #gets the data converts it and then computes IK and visualizes
-        poses = pose.poses
-        hand_pos = []  
-        for i in range(0,10):
-            hand_pos.append([poses[i].position.x * self.glove_to_leap_mapping_scale * 1.15, poses[i].position.y * self.glove_to_leap_mapping_scale, -poses[i].position.z * self.glove_to_leap_mapping_scale])
-        # hand_pos[2][0] = hand_pos[2][0] - 0.02  this isn't great because they won't oppose properly
-        # hand_pos[3][0] = hand_pos[3][0] - 0.02    
-        # hand_pos[6][0] = hand_pos[6][0] + 0.02
-        # hand_pos[7][0] = hand_pos[7][0] + 0.02
-        #hand_pos[2][1] = hand_pos[2][1] + 0.002
-        hand_pos[4][1] = hand_pos[4][1] + 0.002
-        hand_pos[6][1] = hand_pos[6][1] + 0.002
-        self.compute_IK(hand_pos)
-        self.update_target_vis(hand_pos)
 
 def main(args=None):
+
     glove_reader = GloveReader()
     print('Glove Reader has Initted!')
     while True:

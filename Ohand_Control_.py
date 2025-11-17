@@ -9,6 +9,12 @@ import numpy as np
 from read_data_fromManus import *
 # print(read_data_fromManus.IP_ADDRESS)
 
+glove_reader = GloveReader()
+
+def Read_data_from_glove():
+    Msg = glove_reader.read_data_and_send()
+    return Msg
+    
 class Ohand_Manus_Callibrator():
     def __init__(self):
         self.calibration_data = {
@@ -19,7 +25,7 @@ class Ohand_Manus_Callibrator():
         self.is_calibrated = False
 
         # 数据读取器
-        self.Data_Reader = GloveReader()
+        # self.Data_Reader = GloveReader()
         self.Hand_Data = []
     def start_calibration(self):
         """启动终端校准流程"""
@@ -29,7 +35,7 @@ class Ohand_Manus_Callibrator():
         
         # 启动数据读取线程
         self.running = True
-        # data_thread = threading.Thread(target=self._read_glove_data)
+        # data_thread = threading.Thread(target=Read_data_from_glove)
         # data_thread.daemon = True
         # data_thread.start()
         
@@ -41,7 +47,15 @@ class Ohand_Manus_Callibrator():
         straight_samples = []
         print("Data Recording...", end="")
         for i in range(50):  # 采集50个样本
-            self._read_glove_data()
+            # print(i)
+            # self._read_glove_data()
+            # self.current_quat = glove_data[2].orientation  # 假设读取的是index finger的四元数
+            # self.current_quat = glove_data.read_data_and_send()  # 假设读取的是index finger的四元数
+            Msg = Read_data_from_glove()
+            if len(Msg) != 25:
+                print('!')
+            else:
+                self.current_quat = Msg[2].orientation # 假设读取的是index finger的四元数
             if self.current_quat:
                 # 把Orientation四元数转换为普通列表
                 straight_samples_list = self.current_quat.x, self.current_quat.y, self.current_quat.z, self.current_quat.w
@@ -67,7 +81,16 @@ class Ohand_Manus_Callibrator():
         bent_samples = []
         print("Data Recording...", end="")
         for i in range(50):
-            self._read_glove_data()
+            # print(i)
+            # self._read_glove_data()
+            # self.current_quat = glove_data[2].orientation  # 假设读取的是index finger的四元数
+            # self.current_quat = glove_data.read_data_and_send()[2].orientation # 假设读取的是index finger的四元数
+            # self.current_quat = Read_data_from_glove()[2].orientation # 假设读取的是index finger的四元数
+            Msg = Read_data_from_glove()
+            if len(Msg) != 25:
+                print('!')
+            else:
+                self.current_quat = Msg[2].orientation # 假设读取的是index finger的四元数
             if self.current_quat:
                 # 把Orientation四元数转换为普通列表
                 bent_samples_list = self.current_quat.x, self.current_quat.y, self.current_quat.z, self.current_quat.w
@@ -121,6 +144,7 @@ class Ohand_Manus_Callibrator():
             print("Reading Glove Data...")
             # 这里替换为实际从Manus手套读取四元数的代码     
             Msg = self.Data_Reader.read_data_and_send()
+            print(len(Msg))
             if len(Msg) != 25:
                 continue
             else:
@@ -138,6 +162,7 @@ class Ohand_Controller():
         useRealTimeSimulation = 0
         p.setRealTimeSimulation(useRealTimeSimulation)
         self.create_target_vis()
+        self.creat_joint_lines()
 
         # 校准参数 - 需要在手套伸直和完全弯曲时记录
         self.calibrator = Ohand_Manus_Callibrator()
@@ -153,25 +178,26 @@ class Ohand_Controller():
         self.max_control = 65536
 
         # 数据读取器
-        self.Data_Reader = GloveReader()
+        # self.Data_Reader = GloveReader()
         self.Hand_Data = []
     # 将当前四元数转换为控制值
-    def quat_to_control(self, current_quat):
+    def quat_to_control(self):
         if not self.calibrator.is_calibrated:
             print("错误: 请先进行校准!")
             return 0
         # 计算当前四元数与伸直和弯曲四元数的夹角
-
+        current_quat = self.Hand_Data[2].orientation
         # 计算相对于伸直状态的旋转角度
         relative_quat = self.quat_difference(self.straight_quat, current_quat)
-        
         # 将四元数转换为弯曲角度（弧度）
         bend_angle = self.quaternion_to_bend_angle(relative_quat)
 
-        print(bend_angle)
+        # print(bend_angle)
+        print(f"The  Current bend_angle: {math.degrees(bend_angle):.1f}°")
         # 计算最大弯曲角度（校准用）
-        # max_bend_quat = self.quaternion_difference(self.straight_quat, self.bent_quat)
-        # max_bend_angle = self.quaternion_to_bend_angle(max_bend_quat)
+        max_bend_quat = self.quat_difference(self.straight_quat, self.bent_quat)
+        max_bend_angle = self.quaternion_to_bend_angle(max_bend_quat)
+        # print(f"The  Max bend_angle: {math.degrees(max_bend_angle):.1f}°")
 
     # 计算两个四元数之前的差异
     def quat_difference(self, q1, q2):
@@ -212,16 +238,18 @@ class Ohand_Controller():
         return angle
     
     # 获取位姿信息
-    def get_glove_data(self):
-        self.Hand_Data = self.Data_Reader.read_data_and_send()
-        Msg = self.Hand_Data
+    def get_glove_data(self,Msg):
+        # 如果先调用Controller，再调用Controller中的Data_Reader，就会出现数据传输不稳定的问题，主要是数据个数会跳变
+        # self.Hand_Data = self.Data_Reader.read_data_and_send()
+        # Msg = self.Hand_Data
         try:
             if len(Msg) != 25:
                 print("Data length incorrect!")
                 return
             else:
-                print('-----------------------------------')
-                print(Msg[2].orientation)
+                # print('-----------------------------------')
+                # print(Msg[2].orientation)
+                self.Hand_Data = Msg
 
                 hand_pos = []  
                 # 关键点的个数
@@ -233,7 +261,7 @@ class Ohand_Controller():
                                     Msg[i].position.z * self.glove_to_Ohand_mapping_scale])
                 # 更新球体位置到手的位置
                 self.update_target_vis(hand_pos)
-
+                self.update_joint_lines(hand_pos)
         except KeyboardInterrupt as e:
             raise e
         except Exception as e:
@@ -258,43 +286,88 @@ class Ohand_Controller():
             no_collision_group = 0
             no_collision_mask = 0
             p.setCollisionFilterGroupMask(self.ballMbt[i], -1, no_collision_group, no_collision_mask)
-            if i!=2:p.changeVisualShape(self.ballMbt[i], -1, rgbaColor=[1, 0, 0, 1])
-            else:p.changeVisualShape(self.ballMbt[i], -1, rgbaColor=[0, 1, 0, 1])
-
+            if i==2 or i==3:p.changeVisualShape(self.ballMbt[i], -1, rgbaColor=[0, 1, 0, 1])
+            else:p.changeVisualShape(self.ballMbt[i], -1, rgbaColor=[1, 0, 0, 1])
+        # load lines 左手坐标系XYZ
+        # Origin = [0, 0, 0]
+        # X_array = [1, -1, 1]
+        # p.addUserDebugLine(
+        #     lineFromXYZ = Origin, 
+        #     lineToXYZ = X_array, 
+        #     lineColorRGB=[1, 1, 1],
+        #     lineWidth=2)  # X axis in red
     # 更新可视化球体位置到手指位置
     def update_target_vis(self, hand_pos):
         for i in range(0,25):
             _, current_orientation = p.getBasePositionAndOrientation( self.ballMbt[i])  
             p.resetBasePositionAndOrientation(self.ballMbt[i], hand_pos[i], current_orientation)
 
+    def creat_joint_lines(self):
+        self.joint_pairs = [
+            (2,3) # 食指Proximal to InterMediate
+            # (0, 1),   # 手掌到第一个指节
+            # (1, 2),   # 第一个指节到第二个指节
+            # (2, 3),   # 第二个指节到第三个指节
+            # (3, 4)    # 第三个指节到指尖
+        ]
+        pass
+
+    def update_joint_lines(self, hand_pos):
+        # 先移除之前的线段
+        for line_id in self.line_ids:
+            p.removeUserDebugItem(line_id)
+        self.line_ids = []
+        
+        for start_idx, end_idx in self.joint_pairs:
+            start_pos, _ = hand_pos[start_idx]
+            end_pos, _ = hand_pos[end_idx]
+            line_id = p.addUserDebugLine(
+                lineFromXYZ=start_pos,
+                lineToXYZ=end_pos,
+                lineColorRGB=[1, 1, 1],
+                lineWidth=2
+            )
+            self.line_ids.append(line_id)
+        pass
+
+    # 创建
+
 
 
 def main():
     # glove_reader = GloveReader()
     Ohand_control = Ohand_Controller()
-    print("\nStart Ohand and Manus Callibrating....:")
-    print("[1]. Start Calibrating")
-    print("[2]. Exit")
+    # print("\nStart Ohand and Manus Callibrating....:")
+    # print("[1]. Start Calibrating")
+    # print("[2]. Exit")
         
-    choice = input("Print(1 or 2): ").strip()
+    # choice = input("Print(1 or 2): ").strip()
         
-    if choice == '1':
-        # 开始校准
-        success = Ohand_control.calibrator.start_calibration()
-        if success:
-            print("\n Callibrating Success!")
-        else:
-            print("\n Callibrating Failure!")
-    elif choice == '4':
-        print("Exit Programme.")
-    else:
-        print("Invalid Choice!")
+    # if choice == '1':
+    #     # 开始校准
+    #     while True:
+    #         Msg = glove_reader.read_data_and_send()
+    #         success = Ohand_control.calibrator.start_calibration()
+    #         if success:
+    #             print("\n Callibrating Success!")
+    #             break
+    #         else:
+    #             print("\n Callibrating Failure!")
+    # elif choice == '4':
+    #     print("Exit Programme.")
+    # else:
+    #     print("Invalid Choice!")
+
 
     while True:
 
         # Msg = Ohand_control.Data_Reader.read_data_and_send()
-        Ohand_control.get_glove_data()
-        # Ohand_control.quat_to_control(Ohand_control.Hand_Data[2].orientation)
+        Msg = Read_data_from_glove()
+        # Msg = glove_reader.read_data_and_send()
+        # print(len(Msg))
+        Ohand_control.get_glove_data(Msg)
+        # print(Msg[2].orientation)
+        # Ohand_control.quat_to_control()
             
 
     
