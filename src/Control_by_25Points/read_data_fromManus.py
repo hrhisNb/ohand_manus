@@ -82,7 +82,7 @@ def main(args=None):
     print('Glove Reader has Initted!')
     while True:
         Msg = glove_reader.read_data_and_send()
-        # print(len(Msg))
+        print(len(Msg))
         if(type(Msg) != list):
             print(type(Msg))
             print('Type error')

@@ -12,7 +12,7 @@ import sys
 output_stream = sys.stdout
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 
-from OHandSerialAPI import HAND_RESP_SUCCESS, HAND_PROTOCOL_UART, OHandSerialAPI
+from src.Control_by_25Points.OHandSerialAPI import HAND_RESP_SUCCESS, HAND_PROTOCOL_UART, OHandSerialAPI
 
 from interface.uart_interface import *
 
@@ -456,7 +456,6 @@ def main():
                 # input("Calibrate Finished, press [ENTER] start Controlling...")
                 # Ohand_control.Ohand_Control_finger("thumb")
                 # Ohand_control.Ohand_Control_Pos()
-                pass
                 pass
 
             else:
