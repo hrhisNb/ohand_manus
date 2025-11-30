@@ -7,6 +7,8 @@ import random
 from pyqtgraph.Qt import QtCore, QtWidgets
 from collections import deque
 from read_data_fromManus import *
+from scipy.signal import butter, filtfilt, lfilter
+
 class TimeAxisItem(pg.AxisItem):
     """Internal timestamp for x-axis"""
     def __init__(self, *args, **kwargs):
@@ -34,18 +36,17 @@ class App(QtWidgets.QMainWindow):
         self.mainbox.layout().addWidget(self.label)
 
         # line plot
-        self.cpuplot = self.canvas.addPlot(title="CPU Loading", axisItems={'bottom': TimeAxisItem(orientation='bottom')})
-        self.p1 = self.cpuplot.plot(pen='y')
-
-        self.canvas.nextRow()
-
-        self.memplot = self.canvas.addPlot(title="Memory Loading", axisItems={'bottom': TimeAxisItem(orientation='bottom')})
-        self.p2 = self.memplot.plot(pen='r')
+        self.plot = self.canvas.addPlot(title="Thumb Angle data", axisItems={'bottom': TimeAxisItem(orientation='bottom')})
+        self.curve_raw = self.plot.plot(pen=pg.mkPen(color='y', width=2), name="Raw Data")
+        self.curve_filtered = self.plot.plot(pen=pg.mkPen(color='r', width=2), name="Filtered (EMA)")
+        # 添加图例 (Legend)，方便区分哪条线是哪个
+        self.plot.addLegend()
 
         #### Set Data  #####################
-        self.TIME = deque([], 50)
-        self.data1 = deque([], 50)
-        self.data2 = deque([], 50)
+        self.maxlen = 200 # 增加一点显示长度，观察趋势更明显
+        self.TIME = deque([], self.maxlen)
+        self.data1 = deque([], self.maxlen)
+        self.data2 = deque([], self.maxlen)
 
         self.counter = 0
         self.fps = 0.
@@ -90,8 +91,11 @@ class App(QtWidgets.QMainWindow):
 
     def _update(self):
         # 获取新数据
-        data1 = self.get_next_data()
-        data2 = 0  # 第二个数据流，可以根据需要修改
+        packet = self.get_next_data()
+        if packet == 0: 
+            return # 或者处理停止逻辑
+        data1 = packet[0]
+        data2 = packet[1]  # 第二个数据流，可以根据需要修改
 
         # 添加时间戳和数据
         self.TIME.append(int(time.time()*1000))
@@ -104,8 +108,8 @@ class App(QtWidgets.QMainWindow):
         self.Data2 = np.array(self.data2)
 
         # 更新图表
-        self.p1.setData(self.time, self.Data1)
-        self.p2.setData(self.time, self.Data2)
+        self.curve_raw.setData(self.time, self.Data1)
+        self.curve_filtered.setData(self.time, self.Data2)
 
         # 计算并显示帧率
         now = time.time()
@@ -122,13 +126,84 @@ class App(QtWidgets.QMainWindow):
         QtCore.QTimer.singleShot(1, self._update)
         self.counter += 1
 
+# 滤波器设计
+def butter_lowpass(cutoff, fs, order=5):
+    """
+    设计Butterworth低通滤波器
+    
+    参数:
+    cutoff: 截止频率 (Hz)
+    fs: 采样频率 (Hz)
+    order: 滤波器阶数
+    """
+    nyquist = 0.5 * fs  # 奈奎斯特频率
+    normal_cutoff = cutoff / nyquist
+    b, a = butter(order, normal_cutoff, btype='low', analog=False)
+    return b, a
+def lowpass_filter(data, cutoff, fs, order=5, method='filtfilt'):
+    """
+    应用低通滤波器
+    
+    参数:
+    data: 输入信号
+    cutoff: 截止频率
+    fs: 采样频率
+    order: 滤波器阶数
+    method: 'filtfilt'（零相位）或 'lfilter'（因果滤波）
+    """
+    b, a = butter_lowpass(cutoff, fs, order=order)
+    
+    if method == 'filtfilt':
+        # 零相位滤波（非因果，但有更好的相位特性）
+        y = filtfilt(b, a, data)
+    else:
+        # 因果滤波
+        y = lfilter(b, a, data)
+    
+    return y
+
+# 滤波器设计2 EMA
+class ExponentialMovingAverage:
+    """
+    指数移动平均滤波器 (EMA)
+    """
+    def __init__(self, alpha=0.1):
+        self.alpha = alpha
+        self.last_val = 0.0
+        self.initialized = False
+    
+    def filter(self, data):
+        """
+        计算指数移动平均 (EMA)
+        
+        参数:
+        data: 输入信号
+        alpha: 平滑因子 (0 < alpha <= 1)
+        """
+        if not self.initialized:
+            # 第一次调用，直接使用当前值
+            self.last_val = data
+            self.initialized = True
+            return data
+        
+        # 公式：当前输出 = α * 当前输入 + (1-α) * 上次输出
+        filtered_val = self.alpha * data + (1 - self.alpha) * self.last_val
+        self.last_val = filtered_val  # 更新状态
+        return filtered_val
 
 if __name__ == '__main__':
+    
     # 测试用例1: 使用生成器函数作为数据源
     glove_reader = GloveReader()
+    ema_filter = ExponentialMovingAverage(alpha=0.2)
     def data_generator():
         while True:
-            yield glove_reader.read_data_and_send()[0]
+            # 只调用一次读取函数，获取一个数据点
+            raw_data = glove_reader.read_data_and_send()[0]
+            # 使用同一个数据点计算滤波后的值
+            filtered_data = ema_filter.filter(raw_data)
+            # 返回两个值：原始数据和滤波后数据
+            yield raw_data, filtered_data
     
     # 测试用例2: 使用列表作为数据源
     # data_list = [random.randrange(100, 200) for _ in range(100)]
